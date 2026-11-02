@@ -611,6 +611,18 @@ class Draw:
     def round_rect(self, x: float, y: float, w: float, h: float, r: float) -> None:
         self.ctx.round_rect(x, y, w, h, r)
 
+    def pill(self, x: float, y: float, w: float, h: float) -> None:
+        """A capsule (fully rounded ends), as a path."""
+        c = self.ctx
+        r = h / 2
+        q = math.pi / 2
+        c.move_to(x + r, y)
+        c.line_to(x + w - r, y)
+        c.arc(x + w - r, y + r, r, -q, q)
+        c.line_to(x + r, y + h)
+        c.arc(x + r, y + r, r, q, 3 * q)
+        c.close_path()
+
     def logo(self, cx: float, cy: float, size: float, alpha: Optional[float] = None) -> None:
         img = self._logo()
         if img is None:

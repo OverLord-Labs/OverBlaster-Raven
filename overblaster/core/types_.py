@@ -43,6 +43,8 @@ class Crystal:
     el: float
     age: float = 0.0
     dwell: float = 0.0
+    locked: bool = False
+    pull_t: float = 0.0
 
 
 @dataclass

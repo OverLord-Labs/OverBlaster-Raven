@@ -112,7 +112,7 @@ def test_skip_story_cuts_the_voice_and_starts_the_riser_part_way_in():
     assert s.speaking and g.intro.t < RISER_AT
     ev = pump(s, g, DT, commands=["skipStory"])
     assert any(e["type"] == "say" and e["keys"] == [] for e in ev)
-    assert not s.speaking and ("say", ()) in s.log
+    assert ("say", ()) in s.log  # the voice was cut (the "three" then starts straight away)
     riser = [e for e in ev if e["type"] == "sfx" and e.get("tag") == "riser"]
     assert len(riser) == 1 and abs(riser[0]["offset"] - (SKIP_STORY_TO - RISER_AT)) < 1e-9
     clip = s._riser

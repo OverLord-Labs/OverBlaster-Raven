@@ -145,7 +145,12 @@ def draw_plate(d: Draw, game) -> None:
     d.text(level_name(g.level + 1), 372, 372 + dy, 16, "#fff", 500, 3, "left", na)
     note = level_note(g.level + 1)
     if note:
-        d.text(note, 372, 389 + dy, 12, BAD["red"]["col"] if g.level + 1 >= GAUGE_LEVEL else CYAN, 700, 3, "left", na)
+        ns, sp = 12, 3.0  # keep it inside the plate (its right edge is 550): smaller, then tighter
+        while ns > 10 and d.text_w(note, ns, 700, sp) > 170:
+            ns -= 1
+        while sp > 0.5 and d.text_w(note, ns, 700, sp) > 170:
+            sp -= 0.5
+        d.text(note, 372, 389 + dy, ns, BAD["red"]["col"] if g.level + 1 >= GAUGE_LEVEL else CYAN, 700, sp, "left", na)
     for i in range(CELLS):
         pts = d.slanted(124 + i * 15.5, 396, 11, 16, 5)
         if i < lit:

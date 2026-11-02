@@ -144,10 +144,32 @@ def draw_gauge(d: Draw, game, q) -> None:
     c.stroke()
     c.restore()  # its tether to your crosshair
     draw_bad_chip(d, clock, p.x, p.y, 92, col, q.seed, 1)
-    if prog > 0:
-        c.stroke_style = css(col, 1)
-        c.line_width = 7
+    if not q.first:  # how long it stays: a ring that runs down, with the seconds left
+        left = clamp(1 - q.age / GAUGE_LIFE, 0, 1)
+        c.save()
+        c.line_cap = "round"
+        c.stroke_style = css((255, 255, 255), 0.85)
+        c.line_width = 4
+        c.begin_path()
+        c.arc(p.x, p.y, 76, -math.pi / 2, -math.pi / 2 + math.pi * 2 * left)
+        c.stroke()
+        c.restore()
+        d.text(str(math.ceil(GAUGE_LIFE - q.age)), p.x, p.y + 100, 16, "#fff", 700, 0, "center", 0.85)
+    if prog > 0:  # aim held on it: this ring fills, and when it closes the gauge is yours (move off to make it back away)
+        c.save()
+        c.global_alpha = 1
+        c.line_cap = "round"
+        c.stroke_style = css(col, 0.3)
+        c.line_width = 10
+        c.begin_path()
+        c.arc(p.x, p.y, 62, 0, 7)
+        c.stroke()
+        d.glow(css(col), 12)
+        c.stroke_style = "#fff"
+        c.line_width = 8
         c.begin_path()
         c.arc(p.x, p.y, 62, -math.pi / 2, -math.pi / 2 + math.pi * 2 * prog)
         c.stroke()
+        d.no_glow()
+        c.restore()
     c.restore()

@@ -127,7 +127,7 @@ def draw_playfield(d: Draw, game) -> None:
         p = game.proj(c.az, c.el)
         if not _visible(game, p, 40):
             continue
-        pul = 1 + 0.12 * math.sin(clock * 6 + c.az)
+        pul = (1 + 0.12 * math.sin(clock * 6 + c.az)) * ease(ramp(c.age, 0, 0.25))
         ctx.save()
         ctx.translate(p.x, p.y)
         ctx.rotate(clock * 1.5)
@@ -305,7 +305,7 @@ def draw_playfield(d: Draw, game) -> None:
         ctx.global_alpha = min(1, bu * 3) * (0.8 + 0.2 * math.sin(clock * 5))
         ctx.fill_style = css(bcol)
         ctx.begin_path()
-        d.round_rect(26, 68, 104, 28, 14)
+        d.pill(26, 68, 104, 28)
         ctx.fill()
         draw_bad_chip(d, clock, 44, 82, 24, (255, 255, 255), 3, 1)
         d.text("−" + g.bad.cut, 106, 89, 16, "#000", 900, 0, "center")
@@ -320,7 +320,7 @@ def draw_playfield(d: Draw, game) -> None:
         ctx.global_alpha = min(1, u * 3)
         ctx.fill_style = "#ffc800"
         ctx.begin_path()
-        d.round_rect(26, 68, 76, 28, 14)
+        d.pill(26, 68, 76, 28)
         ctx.fill()
         d.logo(40, 82, 24)
         d.text("×2", 76, 89, 17, "#000", 900, 0)

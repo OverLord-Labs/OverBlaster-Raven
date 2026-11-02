@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-from .constants import BAD, CHIP_CAPACITY, HIT_FORGIVENESS, TURN_RATE
-from .game import Game, rock_radius
+from .constants import BAD, CHIP_CAPACITY, TURN_RATE
+from .game import Game, hit_radius, rock_radius
 from .input_ import empty_input
 from .math_ import azd, clamp, js_round
 from .rng import Rng
@@ -83,7 +83,7 @@ def simulate_level(level: int, seed: int = 1, noise: float = 0, bad: Optional[st
         game.view.az = (game.view.az + clamp(da, -max_step, max_step) + 360) % 360
         game.view.el = clamp(game.view.el + clamp(de, -max_step, max_step), -38, 38)  # turns no faster than a head can
         inp.fire = g.mode == "playing" and any(
-            not w.dead and g.t >= w.spawn_at and not game.arriving(w) and game.ang_dist(w.az, w.el) <= rock_radius(w) * HIT_FORGIVENESS
+            not w.dead and g.t >= w.spawn_at and not game.arriving(w) and game.ang_dist(w.az, w.el) <= hit_radius(w)
             for w in g.worlds
         )
         game.update(dt, inp)

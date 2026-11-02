@@ -6,7 +6,7 @@ Import from here to run the game headless (tests, bots) or to drive it from the 
 from .bot import SimResult, bot_target, simulate_level
 from .constants import *  # noqa: F401,F403
 from .events import Event, PHASES, SOUND_TYPES, is_sound
-from .game import Game, rock_radius
+from .game import Game, hit_radius, rock_radius
 from .input_ import COMMANDS, Head, InputFrame, Look, Orientation, Pointer, Press, Turn, empty_input
 from .intro import (
     BARS_OPEN_AT, BARS_OPEN_S, COUNT_AT, COUNT_STEP, EV, GAME_AT, INTRO_CUES, INTRO_END, INTRO_LINES, JUMP_AT, PARTS, RISER_AT, SH,

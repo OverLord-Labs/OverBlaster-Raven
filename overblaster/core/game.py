@@ -11,8 +11,8 @@ import random
 from typing import List, Optional, Tuple
 
 from .constants import (
-    ACK_MIN, BAD, CENTER, CHIP_CAPACITY, CHIP_DRAIN, CHIP_HOLD, CHIP_LEVEL, COUNT_S, CRITICAL, CRYSTAL_RADIUS, CRYSTAL_VALUE,
-    FIRST_HOLD, GAUGE_HOLD, GAUGE_LIFE, GAUGE_RADIUS, GOLD, HARVEST, HIT_FORGIVENESS, LOADS, LOW, MAX_ASPECT, MAX_LEVEL, PINK,
+    ACK_MIN, BAD, CENTER, CHIP_CAPACITY, CHIP_DRAIN, CHIP_HOLD, CHIP_LEVEL, COUNT_S, CRITICAL, CRYSTAL_DELAY, CRYSTAL_GRAVITY, CRYSTAL_PULL, CRYSTAL_RADIUS, CRYSTAL_VALUE,
+    FIRST_HOLD, GAUGE_HOLD, GAUGE_LIFE, GAUGE_RADIUS, GAUGE_SPACING, GOLD, HARVEST, HIT_FORGIVENESS, HIT_MIN, LOADS, LOW, MAX_ASPECT, MAX_LEVEL, PINK,
     PPD, RESTORE_AFTER, RESTORE_ODDS, SETTLE, SHOT_COOLDOWN, SHOT_COST, SPAWN_SPREAD, START_CHARGE, W, WING_HOLD, WING_LEVELS, WING_RADIUS,
 )
 from .events import Event
@@ -34,6 +34,11 @@ ENTRY_SPOTS = [(-9, 3), (8, 6), (-3, -6), (11, -4)]
 def rock_radius(w: Rock) -> float:
     """Angular radius in degrees: a rock grows slowly, then fast; at impact it is 8 degrees, a diameter of 53% of the screen."""
     return (1.0 + 1.8 * w.p + 5.2 * math.pow(w.p, 4)) * (1.08 if w.carrier else 1)
+
+
+def hit_radius(w: Rock) -> float:
+    """How far from a rock's centre a shot still hits it, in degrees (the aim assist)."""
+    return max(HIT_MIN, rock_radius(w) * HIT_FORGIVENESS)
 
 
 class Game:
@@ -307,7 +312,7 @@ class Game:
             if w.dead or g.t < w.spawn_at or self.arriving(w):
                 continue
             d = self.ang_dist(w.az, w.el)
-            if d <= rock_radius(w) * HIT_FORGIVENESS and d < bd:
+            if d <= hit_radius(w) and d < bd:
                 best = w
                 bd = d
         tgt = self.aim_px()
@@ -425,6 +430,20 @@ class Game:
         """Is a skip control worth offering right now (story or countdown still running)?"""
         return self.phase == "intro" and self.intro.t < GAME_AT
 
+    def _pull(self, o, speed: float, dt: float) -> None:
+        """Move a thing toward the crosshair by up to `speed` degrees a second."""
+        ap = self.aim_px()
+        p = self.proj(o.az, o.el)
+        cs = math.cos((o.el * math.pi) / 180)
+        dx = (ap.x - p.x) / PPD
+        dy = -(ap.y - p.y) / PPD
+        dist = math.hypot(dx, dy)
+        if dist < 1e-6:
+            return
+        step = min(dist, speed * dt)
+        o.az = wrap360(o.az + (step * dx) / dist / max(0.3, cs))
+        o.el = clamp(o.el + (step * dy) / dist, -24, 24)
+
     def skip_story(self) -> None:
         """Skip the story only: the narrator stops, and the drive's last climb, the countdown and the jump still play."""
         I = self.intro
@@ -432,7 +451,7 @@ class Game:
             return
         need_riser = I.t < RISER_AT
         for i, c in enumerate(INTRO_CUES):
-            if c.at < SKIP_STORY_TO:
+            if c.at < SKIP_STORY_TO - 0.1:  # not the "three" that is just before it
                 I.fired.add(i)
         self._say([])
         self.emit({"type": "alarm", "on": False})
@@ -547,12 +566,20 @@ class Game:
             g.cool += SHOT_COOLDOWN
         for c in g.crystals:
             c.age += dt
-            c.el = max(-24, c.el - 0.6 * dt)
-            on = self.ang_dist(c.az, c.el) <= CRYSTAL_RADIUS
+            ready = c.age >= CRYSTAL_DELAY  # for a moment after the rock breaks you just see the crystals
+            if not c.locked:  # a crystal sinks, until your aim gets close: then gravity takes it and it is yours, wherever you look next
+                c.el = max(-24, c.el - 0.6 * dt)
+                if ready and g.mode == "playing" and self.ang_dist(c.az, c.el) <= CRYSTAL_GRAVITY:
+                    c.locked = True
+                    c.pull_t = 0.0
+            if c.locked:
+                c.pull_t += dt
+                self._pull(c, CRYSTAL_PULL * (1 + 1.5 * c.pull_t), dt)
+            on = ready and self.ang_dist(c.az, c.el) <= CRYSTAL_RADIUS
             c.dwell = c.dwell + dt if on else max(0, c.dwell - dt * 2)
         kept: List[Crystal] = []
         for c in g.crystals:
-            if c.age > 9:
+            if c.age > 9 and not c.locked:
                 continue
             if c.dwell >= HARVEST:
                 g.charge = min(g.capacity, g.charge + CRYSTAL_VALUE)
@@ -620,6 +647,23 @@ class Game:
             q.el = clamp(q.el + q.vel * dt + ((step * dy) / dist if dist > 1e-6 else 0), -24, 24)
             q.on = g.mode == "playing" and self.ang_dist(q.az, q.el) <= GAUGE_RADIUS
             q.dwell = q.dwell + dt if q.on else max(0, q.dwell - dt * 1.5)
+        n = len(g.gauges)
+        for i in range(n):  # gauges keep apart: whichever is further from your aim gives way
+            for j in range(i + 1, n):
+                a, b = g.gauges[i], g.gauges[j]
+                dx = azd(b.az, a.az) * math.cos(((a.el + b.el) / 2 * math.pi) / 180)
+                dy = b.el - a.el
+                d = math.hypot(dx, dy)
+                if d >= GAUGE_SPACING:
+                    continue
+                m = a if self.ang_dist(a.az, a.el) > self.ang_dist(b.az, b.el) else b
+                sgn = 1 if m is b else -1
+                ang = 0.0 if d > 1e-6 else (m.seed * 2.4) % 6.283
+                ux = (sgn * dx) / d if d > 1e-6 else math.cos(ang)
+                uy = (sgn * dy) / d if d > 1e-6 else math.sin(ang)
+                push = (GAUGE_SPACING - d) * min(1, 6 * dt)
+                m.az = wrap360(m.az + (ux * push) / max(0.3, math.cos((m.el * math.pi) / 180)))
+                m.el = clamp(m.el + uy * push, -24, 24)
         for q in list(g.gauges):
             if q.dwell >= q.hold:
                 self.take_bad(q)

@@ -80,8 +80,8 @@ INTRO_CUES: List[Cue] = [
 ]
 # When the drive's riser starts. A story skip that lands after this starts it part-way in.
 RISER_AT = COUNT_AT - 7.4
-# Where "skip story" lands: just before the countdown.
-SKIP_STORY_TO = COUNT_AT - 1.2
+# Where "skip story" lands: the countdown itself (the "3" is still voiced).
+SKIP_STORY_TO = COUNT_AT
 
 # The widescreen side bars part as gameplay starts: from BARS_OPEN_AT, over BARS_OPEN_S seconds.
 BARS_OPEN_AT = 14.2 + SH

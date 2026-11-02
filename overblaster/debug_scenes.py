@@ -6,7 +6,7 @@ Used by tools/render_scene.py and tools/compare_web.py with the same scene names
 from typing import Optional
 
 from .core import (
-    BAD, CHIP_CAPACITY, GAME_AT, HIT_FORGIVENESS, INTRO_CUES, MAX_LEVEL, Game, Gauge, Pickup, bot_target, empty_input, rock_radius,
+    BAD, CHIP_CAPACITY, GAME_AT, INTRO_CUES, MAX_LEVEL, Game, Gauge, Pickup, bot_target, empty_input, hit_radius,
 )
 
 DT = 1 / 30
@@ -98,7 +98,7 @@ def apply_scene(g: Game, name: str, arg: Optional[str] = None, arg2: Optional[st
         return (not w.dead) and R().t >= w.spawn_at
 
     def in_reach() -> bool:
-        return any(enough(w) and not g.arriving(w) and g.ang_dist(w.az, w.el) <= rock_radius(w) * HIT_FORGIVENESS for w in R().worlds)
+        return any(enough(w) and not g.arriving(w) and g.ang_dist(w.az, w.el) <= hit_radius(w) for w in R().worlds)
 
     if name == "splash":
         _step(g, inp, 2.6, False, False)

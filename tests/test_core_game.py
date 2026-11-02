@@ -6,6 +6,7 @@ from overblaster.core import (
     CHIP_CAPACITY, CHIP_HOLD, COUNT_AT, GAME_AT, INTRO_END, LEVELS, MAX_LEVEL, WING_HOLD, Game, Head, InputFrame, Press, Rng, Turn, azd,
     empty_input, level_plan, level_say, simulate_level, Look,
 )
+from overblaster.core.types_ import Crystal, Gauge
 
 DT = 1 / 30
 
@@ -117,7 +118,7 @@ def test_destroying_a_rock_drops_crystals_and_aim_on_one_recharges_the_battery()
     g1.charge = 50
     c = g1.crystals[0]
     look(g, c)
-    step(g, 0.5)
+    step(g, 1.5)  # after the short delay
     assert g1.charge > 50
 
 
@@ -182,7 +183,7 @@ def test_the_intro_runs_story_countdown_and_jump_then_hands_over_to_level_1_and_
     assert g.run.level == 1
 
 
-def test_skip_story_lands_before_the_countdown_cuts_the_voice_and_keeps_the_later_cues():
+def test_skip_story_lands_on_the_countdown_cuts_the_voice_and_keeps_the_later_cues():
     g = Game(seed=2)
     g.begin_intro()
     step(g, 3)
@@ -191,9 +192,9 @@ def test_skip_story_lands_before_the_countdown_cuts_the_voice_and_keeps_the_late
     g.update(DT, f)
     ev = g.drain()
     assert any(e["keys"] == [] for e in types(ev, "say"))
-    assert COUNT_AT - 1.5 < g.intro.t < COUNT_AT
+    assert COUNT_AT <= g.intro.t < COUNT_AT + 0.2  # the 3 is next, not the map
     rest = step(g, 6)
-    assert any(e["keys"][:1] == ["m_three"] for e in types(rest, "say"))
+    assert any(e["keys"][:1] == ["m_three"] for e in types(ev + rest, "say"))  # voiced straight away
     assert any(e["keys"][:1] == ["m_go"] for e in types(rest, "say"))
 
 
@@ -257,3 +258,80 @@ def test_a_press_on_the_title_launches_and_the_retry_button_restarts():
     g.update(DT, f)
     assert g.phase == "play"
     assert g.run.level == 1 and g.run.score == 0
+
+
+def _held_rock(g: Game):
+    """A rock that never arrives, so the level stays on."""
+    return g.make_world(0, 0, 9999, 30, 3)
+
+
+def test_a_crystal_your_aim_gets_near_flies_to_the_crosshair_and_is_collected_even_if_you_look_away():
+    g = play()
+    R = g.run
+    R.worlds = []
+    R.tutorial = False
+    R.charge = 50
+    R.crystals = [Crystal(g.view.az + 4, g.view.el, 1.0, 0.0)]
+    step(g, 0.05)
+    assert R.crystals[0].locked
+    step(g, 0.2, turn=Turn(1, 0))  # look away as it comes
+    step(g, 1.0)
+    assert not R.crystals and R.charge > 50
+
+
+def test_a_fresh_crystal_sits_there_for_a_moment_even_right_under_the_crosshair():
+    g = play()
+    R = g.run
+    R.worlds = [_held_rock(g)]
+    R.tutorial = False
+    R.crystals = [Crystal(g.view.az, g.view.el + 0.5, 0.0, 0.0)]
+    step(g, 0.3)
+    assert len(R.crystals) == 1 and not R.crystals[0].locked
+    step(g, 1.0)
+    assert not R.crystals
+
+
+def test_a_crystal_out_of_reach_is_not_pulled():
+    g = play()
+    R = g.run
+    R.worlds = [_held_rock(g)]
+    R.crystals = [Crystal(g.view.az + 20, g.view.el, 1.0, 0.0)]
+    step(g, 0.5)
+    assert not R.crystals[0].locked
+
+
+def test_bad_gauges_keep_apart_instead_of_stacking():
+    g = play()
+    R = g.run
+    R.worlds = [_held_rock(g)]
+    R.gauges = [Gauge(g.view.az + 0.2, 0, "red", 3, 0, 0, 0, 1, False, False, 2), Gauge(g.view.az + 0.3, 0, "red", 3, 0, 0, 0, 2, False, False, 2)]
+    step(g, 1.0)
+    a, b = R.gauges
+    assert len(R.gauges) == 2 and math.hypot(azd(a.az, b.az), a.el - b.el) > 6
+
+
+def test_a_bad_gauge_homes_in_fills_and_is_taken():
+    g = play()
+    R = g.run
+    R.worlds = [_held_rock(g)]
+    R.gauges = [Gauge(g.view.az + 8, 3, "red", 2, 0, 0, 0, 1, False, False, 2)]
+    step(g, 1.2)
+    assert R.gauges[0].on and R.gauges[0].dwell > 0.3
+    step(g, 1.5)
+    assert not R.gauges and R.bad is not None
+
+
+def test_aim_assist_hits_a_rock_a_few_degrees_off_and_misses_one_well_away():
+    g = play()
+    R = g.run
+    R.tutorial = False
+    w = g.make_world(g.view.az + 3.2, 0, -1, 1e6, 5, p=0.05)
+    w.azv = w.elv = 0
+    R.worlds = [w]
+    step(g, 0.3, fire=True)
+    assert w.hp < 5
+    v = g.make_world(g.view.az + 9, 0, -1, 1e6, 5, p=0.05)
+    v.azv = v.elv = 0
+    R.worlds = [v]
+    step(g, 0.3, fire=True)
+    assert v.hp == 5

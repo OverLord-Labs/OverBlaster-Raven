@@ -302,7 +302,7 @@ def test_harvesting_a_crystal_adds_battery_and_sounds(app):
     g = app.game
     az, el = aim_at(app)
     g.run.charge = 40.0
-    g.run.crystals.append(Crystal(az, el, 0.0, 0.0))
+    g.run.crystals.append(Crystal(az, el, 1.0, 0.0))  # past its short delay
     tick(app, int(0.6 / DT))
     assert g.run.charge > 40.0
     assert ("sfx", "crystal") in app.sound.log
