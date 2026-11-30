@@ -13,7 +13,9 @@ import pytest
 import fake_raven
 from overblaster import config as C
 from overblaster.core import ACK_MIN, COUNT_AT, INTRO_END, SKIP_STORY_TO, Crystal
-from overblaster.core.layout import LAUNCH, RETRY, SKIPS, TOTITLE
+from overblaster.core.layout import LAUNCH, SKIPS, over_buttons
+
+RETRY, STARTOVER, TOTITLE = (b.box for b in over_buttons(False))
 
 DT = C.TICK_MS / 1000.0
 
@@ -90,7 +92,7 @@ def tick_until(app, cond, seconds=60.0):
     return cond()
 
 
-BOXES = {"launch": LAUNCH, "retry": RETRY, "title": TOTITLE, "skip": SKIPS}
+BOXES = {"launch": LAUNCH, "retryLevel": RETRY, "startOver": STARTOVER, "title": TOTITLE, "skip": SKIPS}
 
 
 def plates(app):
@@ -194,9 +196,9 @@ def test_full_run_title_intro_play_over_retry_title(app):
     app.game.run.worlds[0].speed = 1.0
     assert tick_until(app, lambda: app.game.phase == "over", 10)
     tick(app)
-    assert plates(app) == ["retry", "title"]
+    assert plates(app) == ["retryLevel", "startOver", "title"]
     assert app.inputs.closed >= 1  # the microphone is released when play ends
-    dwell_on(app, "retry")
+    dwell_on(app, "retryLevel")
     tick(app, 2)
     assert app.game.phase == "play" and app.game.run.level == 1 and app.game.run.score == 0
     app.game.run.worlds[0].p = 0.999

@@ -4,7 +4,7 @@ import math
 
 from overblaster.core import (
     CHIP_CAPACITY, CHIP_HOLD, COUNT_AT, GAME_AT, INTRO_END, LEVELS, MAX_LEVEL, WING_HOLD, Game, Head, InputFrame, Press, Rng, Turn, azd,
-    empty_input, level_plan, level_say, simulate_level, Look,
+    empty_input, level_plan, level_say, ring_spots, simulate_level, Look,
 )
 from overblaster.core.types_ import Crystal, Gauge
 
@@ -254,10 +254,114 @@ def test_a_press_on_the_title_launches_and_the_retry_button_restarts():
     step(g, 3)
     assert g.phase == "over"
     f = empty_input()
-    f.presses = [Press(320, 360)]  # inside RETRY
+    f.presses = [Press(320, 332)]  # inside RETRY LEVEL
     g.update(DT, f)
     assert g.phase == "play"
     assert g.run.level == 1 and g.run.score == 0
+
+
+def _lose(g: Game) -> None:
+    g.run.t = 5
+    g.run.worlds[0].spawn_at = 0
+    g.run.worlds[0].p = 0.99
+    g.run.worlds[0].speed = 1
+    step(g, 3)
+
+
+def _gaps(azs):
+    a = sorted(azs)
+    return max((a[i + 1] - v if i + 1 < len(a) else a[0] + 360 - v) for i, v in enumerate(a))
+
+
+def test_ring_spots_neighbours_are_far_apart_and_a_dozen_cover_the_circle():
+    nxt = ring_spots(Rng(3))
+    s = [nxt() for _ in range(12)]
+    assert all(abs(azd(s[i], s[i - 1])) > 90 for i in range(1, len(s)))
+    assert _gaps([(v + 360) % 360 for v in s]) < 90
+
+
+def test_levels_1_to_3_and_the_bms_level_put_rocks_all_the_way_round():
+    for n in (1, 2, 3, 12):
+        g = play(n)
+        g.start_level(n)
+        assert _gaps([w.az for w in g.run.worlds]) < 140
+
+
+def test_a_level_from_4_on_has_lumps_that_cover_most_of_the_circle():
+    assert _gaps([(r.az + 360) % 360 for r in level_plan(10, Rng(2))]) < 120
+
+
+def test_rock_speed_uses_the_approach_scale():
+    from overblaster.core import APPROACH_SCALE
+
+    w = play().make_world(0, 0, 0, 10, 3)
+    assert math.isclose(w.speed, 1 / (10 * APPROACH_SCALE))
+
+
+def test_retry_level_restores_the_score_and_wings_from_when_the_level_began_with_at_least_half_a_battery():
+    g = play()
+    g.run.score = 700
+    g.run.wings = 1
+    g.start_level(3)
+    g.run.score = 900
+    g.run.charge = 30
+    _lose(g)
+    assert g.phase == "over"
+    g.retry_level()
+    assert g.phase == "play" and g.run.level == 3 and g.run.mode == "playing" and g.run.lost_cause is None
+    assert g.run.score == 700 and g.run.wings == 1 and g.run.charge >= g.run.capacity * 0.5
+    assert len(g.run.worlds) > 0
+
+
+def test_start_over_goes_back_to_level_1_with_no_score():
+    g = play()
+    g.start_level(3)
+    g.run.score = 900
+    _lose(g)
+    g.start_over()
+    assert g.phase == "play" and g.run.level == 1 and g.run.score == 0
+
+
+def test_the_over_buttons_do_each_and_enter_retries_the_level():
+    def lost(level):
+        g = play()
+        g.start_level(level)
+        _lose(g)
+        return g
+
+    def press(g, y):
+        f = empty_input()
+        f.presses = [Press(320, y)]
+        g.update(DT, f)
+
+    g = lost(2)
+    press(g, 332)  # RETRY LEVEL
+    assert g.phase == "play" and g.run.level == 2
+    g = lost(2)
+    press(g, 410)  # START OVER
+    assert g.phase == "play" and g.run.level == 1
+    g = lost(2)
+    press(g, 486)  # TITLE
+    assert g.phase == "title"
+    g = lost(2)
+    f = empty_input()
+    f.commands = ["launch"]  # Enter
+    g.update(DT, f)
+    assert g.phase == "play" and g.run.level == 2
+
+
+def test_after_a_win_enter_starts_over_and_there_is_nothing_to_retry():
+    g = play()
+    g.start_level(3)
+    g.run.score = 50
+    _lose(g)
+    g.run.lost_cause = "win"
+    g.retry_level()
+    assert g.phase == "over"
+    f = empty_input()
+    f.commands = ["launch"]
+    g.update(DT, f)
+    assert g.phase == "play" and g.run.level == 1 and g.run.score == 0
 
 
 def _held_rock(g: Game):

@@ -145,6 +145,21 @@ class PendingSay:
 
 
 @dataclass
+class Checkpoint:
+    """The state at the start of a level, which a retry restores."""
+
+    score: int
+    charge: float
+    capacity: float
+    chip_collected: bool
+    wings: int
+    bad: Optional[BadState]
+    bad_count: int
+    kills_bad: int
+    gauge_seen: bool
+
+
+@dataclass
 class Run:
     """One game, from level 1 to the end. mode is "playing" | "intermission" | "lost"."""
 
@@ -192,6 +207,7 @@ class Run:
     gauge_seen: bool = False
     bad_t0: float = -9.0
     callout: Optional[Callout] = None
+    checkpoint: Optional[Checkpoint] = None  # the state at the start of this level, which a retry restores
     wings: int = 0
     wing_spawned: bool = False
     stingy: bool = False

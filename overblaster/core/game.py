@@ -8,22 +8,23 @@
 
 import math
 import random
+from dataclasses import replace
 from typing import List, Optional, Tuple
 
 from .constants import (
     ACK_MIN, BAD, CENTER, CHIP_CAPACITY, CHIP_DRAIN, CHIP_HOLD, CHIP_LEVEL, COUNT_S, CRITICAL, CRYSTAL_DELAY, CRYSTAL_GRAVITY, CRYSTAL_PULL, CRYSTAL_RADIUS, CRYSTAL_VALUE,
     FIRST_HOLD, GAUGE_HOLD, GAUGE_LIFE, GAUGE_RADIUS, GAUGE_SPACING, GOLD, HARVEST, HIT_FORGIVENESS, HIT_MIN, LOADS, LOW, MAX_ASPECT, MAX_LEVEL, PINK,
-    PPD, RESTORE_AFTER, RESTORE_ODDS, SETTLE, SHOT_COOLDOWN, SHOT_COST, SPAWN_SPREAD, START_CHARGE, W, WING_HOLD, WING_LEVELS, WING_RADIUS,
+    PPD, RESTORE_AFTER, RESTORE_ODDS, SETTLE, SHOT_COOLDOWN, SHOT_COST, APPROACH_SCALE, ROCK_EL_LIMIT, SPAWN_EL, START_CHARGE, W, WING_HOLD, WING_LEVELS, WING_RADIUS,
 )
 from .events import Event
 from .input_ import InputFrame, empty_input
 from .intro import COUNT_AT, GAME_AT, INTRO_CUES, INTRO_END, RISER_AT, SKIP_STORY_TO
-from .layout import RETRY, SKIPS, TOTITLE, in_box
-from .levels import crystals_for, gauge_chase, level_plan, level_say
+from .layout import SKIPS, in_box, over_buttons
+from .levels import crystals_for, gauge_chase, level_plan, level_say, ring_spots
 from .math_ import azd, clamp, ramp, wrap360
 from .rng import Rng
 from .types_ import (
-    Arrive, BadState, Bolt, Callout, Crystal, Floater, Fx, Gauge, HitAt, IntroState, PendingSay, Pickup, Point, Rock, Run, Wave2,
+    Arrive, BadState, Bolt, Callout, Checkpoint, Crystal, Floater, Fx, Gauge, HitAt, IntroState, PendingSay, Pickup, Point, Rock, Run, Wave2,
 )
 from .view import View, on_screen
 
@@ -128,6 +129,58 @@ class Game:
         self._set_phase("play")
         self.emit({"type": "music", "name": "game"})
 
+    def start_over(self) -> None:
+        """From the game-over screen: begin again at level 1."""
+        if self.phase != "over":
+            return
+        self.over = None
+        self.new_game(False)
+        self._set_phase("play")
+        self.emit({"type": "music", "name": "game"})
+
+    def retry_level(self) -> None:
+        """From the game-over screen: play the level you lost again, with the score, wings and BMS you had when it began.
+        The battery is at least half full, so a retry is fair."""
+        g = self.run
+        c = g.checkpoint
+        if self.phase != "over" or c is None or g.lost_cause == "win":
+            return
+        g.score = c.score
+        g.capacity = c.capacity
+        g.charge = max(c.charge, c.capacity * 0.5)
+        g.chip_collected = c.chip_collected
+        g.wings = c.wings
+        g.bad = replace(c.bad) if c.bad else None
+        g.bad_count = c.bad_count
+        g.kills_bad = c.kills_bad
+        g.gauge_seen = c.gauge_seen
+        g.mode = "playing"
+        g.lost_cause = None
+        g.lost_t = 0
+        g.shake = 0
+        g.flash = 0
+        g.last_hit = -9
+        g.hit_at = None
+        g.fx = []
+        g.floaters = []
+        g.bolts = []
+        g.gauges = []
+        g.award_t0 = None
+        g.award_origin = None
+        g.award_kind = None
+        g.callout = None
+        g.low_fired = False
+        g.chip = None
+        g.chip_seen = False
+        g.tutorial = False
+        g.bad_t0 = -9
+        g.last_warn = -9
+        g.warns = 0
+        self.over = None
+        self._set_phase("play")
+        self.emit({"type": "music", "name": "game"})
+        self.start_level(g.level)
+
     def to_title(self) -> None:
         self._set_phase("title")
         self.emit({"type": "music", "name": None})
@@ -146,11 +199,13 @@ class Game:
         elv = (r.next() - 0.5) * 0.4
         rot = r.next() * 6
         spin = (r.next() - 0.5) * 0.6
-        return Rock(az=az, el=el, azv=azv, elv=elv, p=p or 0, spawn_at=9999 if hold else spawn_at, hold=bool(hold), speed=1 / approach,
+        return Rock(az=az, el=el, azv=azv, elv=elv, p=p or 0, spawn_at=9999 if hold else spawn_at, hold=bool(hold), speed=1 / (approach * APPROACH_SCALE),
                     hp=hp, max=hp, carrier=bool(carrier), rot=rot, spin=spin, dead=False, hurt=0.0, arrive=arrive, eject=eject or None)
 
     def start_level(self, n: int, from_intro: bool = False) -> None:
         g, r, V = self.run, self.rng, self.view
+        g.checkpoint = Checkpoint(g.score, g.charge, g.capacity, g.chip_collected, g.wings, replace(g.bad) if g.bad else None,
+                                  g.bad_count, g.kills_bad, g.gauge_seen)  # what a retry goes back to
         g.level = n
         g.mode = "playing"
         g.t = 0
@@ -177,14 +232,15 @@ class Game:
             g.wave2 = Wave2(10, 0.9, 6, 30)
             CARRIER_AT = 7
             cl: List[Tuple[float, float]] = []
-            for _ in range(5):  # five tight clusters of three, each arriving as one lump
-                a = V.az + r.signed() * 11
-                e = r.signed() * 8
+            spot = ring_spots(r)
+            for _ in range(5):  # five tight clusters of three, each arriving as one lump, from all round you
+                a = V.az + spot()
+                e = r.signed() * 12
                 cl.append((a, e))
             for i in range(15):
                 ce = cl[i // 3]
                 az = wrap360(ce[0] + r.signed() * 5)
-                el = clamp(ce[1] + r.signed() * 4, -18, 18)
+                el = clamp(ce[1] + r.signed() * 4, -SPAWN_EL, SPAWN_EL)
                 p = 0.08 + r.next() * 0.22
                 g.worlds.append(self.make_world(az, el, 1.0 + (i // 3) * 2.4, 42, 7, p=p, carrier=i == CARRIER_AT, hold=i == CARRIER_AT))
         elif n >= 4:
@@ -194,10 +250,11 @@ class Game:
             count = 4 + 2 * n
             gap = max(1.4, 2.8 - 0.15 * n)
             hp = 4 + n
+            spot = ring_spots(r)
             for j in range(count):
                 is_c = carrier and j == 0
-                az = wrap360(V.az + r.signed() * SPAWN_SPREAD)
-                el = r.signed() * 16
+                az = wrap360(V.az + spot())
+                el = r.signed() * SPAWN_EL
                 w = self.make_world(az, el, 1.0 + j * gap, approach, hp + 4 if is_c else hp, carrier=is_c)
                 if j < entry:
                     w.az = wrap360(V.az + ENTRY_SPOTS[j][0])
@@ -381,9 +438,10 @@ class Game:
         if g.wave2 is not None:
             w2 = g.wave2
             g.wave2 = None
+            spot = ring_spots(self.rng)
             for i in range(w2.count):
-                az = wrap360(self.view.az + self.rng.signed() * 30)
-                el = self.rng.signed() * 14
+                az = wrap360(self.view.az + spot())
+                el = self.rng.signed() * SPAWN_EL
                 g.worlds.append(self.make_world(az, el, g.t + 5.5 + i * w2.gap, w2.approach, w2.hp))
 
     # ---------------------------------------------------------------- input
@@ -400,17 +458,26 @@ class Game:
                 self._acknowledge()
             return
         if self.phase == "over":
-            if in_box(RETRY, x, y):
-                self.new_game(False)
-                self._set_phase("play")
-                self.emit({"type": "music", "name": "game"})
-            elif in_box(TOTITLE, x, y):
-                self.to_title()
+            for b in over_buttons(self.run.lost_cause == "win"):
+                if not in_box(b.box, x, y):
+                    continue
+                if b.act == "retryLevel":
+                    self.retry_level()
+                elif b.act == "startOver":
+                    self.start_over()
+                else:
+                    self.to_title()
+                break
 
     def _command(self, c: str) -> None:
         if c == "launch":
             if self.phase == "title":
                 self.launch()
+            elif self.phase == "over":  # the confirm key: after a loss, retry the level; after a win, play again
+                if self.run.lost_cause == "win":
+                    self.start_over()
+                else:
+                    self.retry_level()
         elif c == "skipStory":
             self.skip_story()
         elif c == "skipIntro":
@@ -543,7 +610,7 @@ class Game:
             w.p += w.speed * dt
             w.rot += w.spin * dt
             w.az = wrap360(w.az + w.azv * dt)
-            w.el = clamp(w.el + w.elv * dt, -22, 22)
+            w.el = clamp(w.el + w.elv * dt, -ROCK_EL_LIMIT, ROCK_EL_LIMIT)
             w.hurt = max(0, w.hurt - dt)
             if w.p >= 1:
                 self._lose_game("hull")

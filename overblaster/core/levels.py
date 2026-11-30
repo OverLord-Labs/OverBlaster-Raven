@@ -3,9 +3,9 @@
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
-from .constants import GAUGE_LEVEL, LEVELS, LOADS, WING_LEVELS
+from .constants import GAUGE_LEVEL, LEVELS, LOADS, SPAWN_EL, WING_LEVELS
 from .math_ import clamp, js_mod, js_round, lerp
 from .rng import Rng
 
@@ -20,6 +20,19 @@ class PlanRock:
     hp: float
     appr: float
     eject: Optional[str] = None
+
+
+def ring_spots(rng: Rng) -> Callable[[], float]:
+    """Where the next rock (or lump of rocks) goes, as degrees to the right of where you look, anywhere on the full circle.
+    Each step is about 137.5 degrees (the golden angle) plus a little jitter, so rocks that arrive one after another are far
+    apart, and over a level they cover the whole 360."""
+    a = [rng.next() * 360]
+
+    def nxt() -> float:
+        a[0] = (a[0] + 137.508) % 360
+        return ((a[0] + rng.signed() * 14 + 540) % 360) - 180
+
+    return nxt
 
 
 def level_name(n: int) -> str:
@@ -74,26 +87,25 @@ def level_plan(n: int, rng: Rng, loads: Tuple[float, float] = LOADS) -> List[Pla
     load = lerp(loads[0], loads[1], u)
     hp = [3, 3, 4][n - 4] if n <= 6 else 3 if n == GAUGE_LEVEL else clamp(js_round(3 + (n - 8) * 0.1), 3, 6)
     appr = [24, 22, 20][n - 4] if n <= 6 else max(12, 28 * math.pow(0.98, n - 4))
-    spread = 40 if n <= 7 else min(70, 45 + 1.5 * (n - 8))
     span = 20 + 0.4 * (n - 4)
     tt = 1.0
+    pin_a = 0.0
     frac = 0 if n < GAUGE_LEVEL else min(0.45, 0.06 + 0.012 * (n - GAUGE_LEVEL)) + (0.15 if kind in ("gauge", "boss") else 0)
 
-    def side() -> float:
-        return rng.signed() * spread
+    side = ring_spots(rng)
 
     def lump(t: float, size: int, az: float, h: float, ap: float) -> None:
         for _ in range(size):
             t_ = t + rng.next() * 0.2
             az_ = az + rng.signed() * 4.5
-            el_ = clamp(rng.signed() * 3 + js_mod(az * 7, 11) - 5, -18, 18)
+            el_ = clamp(rng.signed() * 3 + js_mod(az * 7, 11) - 5, -SPAWN_EL, SPAWN_EL)
             plan.append(PlanRock(t_, az_, el_, h, ap))
 
     if kind == "intro":
         for i in range(6):
             t_ = tt + i * 3.2
             az_ = side()
-            el_ = rng.signed() * 10
+            el_ = rng.signed() * 12
             plan.append(PlanRock(t_, az_, el_, hp, appr))
         plan[1].eject = "red"
         plan[4].eject = "blue"
@@ -104,8 +116,10 @@ def level_plan(n: int, rng: Rng, loads: Tuple[float, float] = LOADS) -> List[Pla
         ap = appr * 0.9 if kind == "boss" else appr
         nL = [4, 5, 6][n - 4] if n <= 6 else js_round((span * 10 * load) / (size * h))
         for i in range(nL):
-            if kind == "pincer":
-                az_arg = (1 if i % 2 else -1) * min(85, 45 + spread * 0.5) * (0.8 + 0.2 * rng.next())
+            if kind == "pincer":  # a pincer: two lumps on opposite sides of you
+                if i % 2 == 0:
+                    pin_a = side()
+                az_arg = pin_a + 180 + rng.signed() * 12 if i % 2 else pin_a
             else:
                 az_arg = side()
             lump(tt, size, az_arg, h, ap)
@@ -115,14 +129,14 @@ def level_plan(n: int, rng: Rng, loads: Tuple[float, float] = LOADS) -> List[Pla
         cnt = js_round(((span * 10 * load) / h2) * 0.6)
         for _ in range(cnt):
             az_ = side()
-            el_ = rng.signed() * 16
+            el_ = rng.signed() * SPAWN_EL
             plan.append(PlanRock(tt, az_, el_, h2, appr * 0.85))
             tt += (h2 / (10 * load)) * (0.7 + 0.6 * rng.next())
     else:
         cnt = js_round((span * 10 * load) / hp)
         for _ in range(cnt):
             az_ = side()
-            el_ = rng.signed() * 16
+            el_ = rng.signed() * SPAWN_EL
             plan.append(PlanRock(tt, az_, el_, hp, appr))
             tt += (hp / (10 * load)) * (0.75 + 0.5 * rng.next())
     ne = 0 if n < GAUGE_LEVEL else max(1, js_round(len(plan) * frac))

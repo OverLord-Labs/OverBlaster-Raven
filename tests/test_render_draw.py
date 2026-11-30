@@ -329,7 +329,7 @@ def test_game_over_variants_use_their_colours():
 
 def test_the_buttons_are_where_the_hit_boxes_are():
     img = scene("over")
-    for y in (330, 420):  # the top edges of RETRY and TITLE
+    for y in (300, 376, 452):  # the top edges of RETRY LEVEL, START OVER and TITLE
         assert max(px(img, 320, y + dy)[2] for dy in (-1, 0, 1)) > 100
 
 

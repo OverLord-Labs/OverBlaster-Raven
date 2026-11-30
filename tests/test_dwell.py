@@ -1,6 +1,8 @@
 """Gaze-dwell plates: no widgets, just time on a box."""
 
-from overblaster.core.layout import LAUNCH, RETRY, TOTITLE
+from overblaster.core.layout import LAUNCH, over_buttons
+
+RETRY, _, TOTITLE = (b.box for b in over_buttons(False))
 from overblaster.dwell import Dwell
 
 DT = 0.05

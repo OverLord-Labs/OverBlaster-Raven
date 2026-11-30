@@ -21,8 +21,8 @@ from raven_framework import RavenApp, Routine, fade_in
 
 from . import config as C
 from .audiosink import make_sound
-from .core import ACK_MIN, LAUNCH, RETRY, SKIPS, TOTITLE, Game, Head, InputFrame, Pointer, Press, is_sound
-from .core.layout import Box
+from .core import ACK_MIN, LAUNCH, SKIPS, Game, Head, InputFrame, Pointer, Press, is_sound
+from .core.layout import Box, over_buttons
 from .dwell import Dwell
 from .inputs import RavenInputs, on_device
 from .macimu import MacImuSensor
@@ -117,7 +117,8 @@ class OverBlasterApp(RavenApp):
         if g.phase == "title":
             return {} if g.launching else {"launch": LAUNCH}
         if g.phase == "over":
-            return {"retry": RETRY, "title": TOTITLE}
+            # keyed by action, so the dwell fill and the plates drawn use the same names whatever the outcome
+            return {b.act: b.box for b in over_buttons(g.run.lost_cause == "win")}
         if g.story_btn_visible():
             return {"skip": SKIPS}
         return {}

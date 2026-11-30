@@ -3,7 +3,7 @@
 import math
 
 from ..core.constants import CYAN, GOLD, PINK, W
-from ..core.layout import LAUNCH, RETRY, TOTITLE, in_box
+from ..core.layout import LAUNCH, in_box, over_buttons
 from ..core.math_ import ramp
 from .draw import Draw, css
 
@@ -66,10 +66,11 @@ def draw_over(d: Draw, game) -> None:
     d.text(f"SCORE {g.score:,}    LEVEL {g.level}", 320, 252, 28, CYAN, 700, 2, "center")
     if won:
         d.logo(320, 296, 56)
-    for r, label in ((RETRY, "RETRY"), (TOTITLE, "TITLE")):
+    for b in over_buttons(won):
+        r, label = b.box, b.label
         hov = in_box(r, ptr.x, ptr.y)
         d.fill_poly(d.cut_plate(r.x, r.y, r.x + r.w, r.y + r.h, 12), "rgba(0,229,255,.18)" if hov else "rgba(0,229,255,.06)", css(CYAN, 0.9), 2)
-        d.text(label, 320, r.y + 42, 26, CYAN, 700, 4, "center")
+        d.text(label, 320, r.y + 42, 26, CYAN, 700, 3, "center")
     c.restore()
     if ptr.inside:
         d.crosshair(ptr.x, ptr.y)
